@@ -1,5 +1,13 @@
 # chat-adapter-wwebjs
 
+## 0.3.1
+
+### Fixed
+
+- `fetchMessage()`, `editMessage()`, `deleteMessage()`, `addReaction()` and `removeReaction()` accepted a message from any other direct chat, and `reply()` quoted a message from any chat, so a host that limits callers to some threads could reach messages outside them. A message is now found only in its own thread's chat; a DM addressed by phone still finds its messages under the contact's LID, and the other way round, when WhatsApp maps both to the same LID within 5 seconds.
+- `reply()` to a message in another chat now fails as not found and sends nothing. A reply to a message that cannot be found is sent without the quote, as before.
+- The README and the docs now say that `forwardMessage()`, `pinMessage()` and `starMessage()` take no thread, so they reach a message in any chat.
+
 ## 0.3.0
 
 ### Changed

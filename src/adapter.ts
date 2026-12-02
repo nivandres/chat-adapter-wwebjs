@@ -53,6 +53,7 @@ import {
   isBroadcastId,
   isGroupId,
   isNewsletterId,
+  isUserId,
   serialize,
   toChatId,
   toUser,
@@ -424,7 +425,11 @@ export class WWebJSAdapter implements Adapter<WWebJSThreadId, WAMessage> {
     messageId: string,
     message: AdapterPostableMessage,
   ): Promise<RawMessage<WAMessage>> {
-    return this._send(threadId, message, { quotedMessageId: messageId });
+    const quoted = await this._findMessage(messageId);
+    if (quoted && !(await this._inThread(quoted, threadId))) {
+      throw new ResourceNotFoundError("wwebjs", "message", messageId);
+    }
+    return this._send(threadId, message, quoted ? { quotedMessageId: messageId } : {});
   }
 
   async editMessage(
@@ -1827,13 +1832,20 @@ export class WWebJSAdapter implements Adapter<WWebJSThreadId, WAMessage> {
     return chat;
   }
 
-  /** A DM can be addressed by phone or by LID, so only a group's messages must match the thread exactly. */
   private async _findMessage(messageId: string, threadId?: string): Promise<WAMessage | null> {
     const message = await this.client.getMessageById(messageId).catch(() => null);
-    if (!message || !threadId) return message;
+    return message && (!threadId || (await this._inThread(message, threadId))) ? message : null;
+  }
+
+  /** A DM can be addressed by phone or by LID, so its message is in a thread that names the same LID either way. */
+  private async _inThread(message: WAMessage, threadId: string): Promise<boolean> {
     const chatId = chatIdOf(message);
     const expected = this.decodeThreadId(threadId).chatId;
-    return chatId === expected || !(isGroupId(chatId) || isGroupId(expected)) ? message : null;
+    if (chatId === expected) return true;
+    if (!isUserId(chatId) || !isUserId(expected)) return false;
+    const [first, second] =
+      (await within(this.client.getContactLidAndPhone([chatId, expected]))) ?? [];
+    return Boolean(first?.lid) && first?.lid === second?.lid;
   }
 
   private async _requireMessage(messageId: string, threadId?: string): Promise<WAMessage> {

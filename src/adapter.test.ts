@@ -44,6 +44,8 @@ beforeEach(() => vi.clearAllMocks());
 
 const BOT = "15550000000@c.us";
 const ALICE = "15551234567@c.us";
+const ALICE_LID = "99990000111122@lid";
+const BOB = "15559876543@c.us";
 const GROUP = "1234567890-1234567890@g.us";
 const THREAD = `wwebjs:${ALICE}`;
 const GROUP_THREAD = `wwebjs:${GROUP}`;
@@ -75,6 +77,10 @@ function waMessage(overrides: RawOverrides = {}) {
     type: "chat",
     ...rest,
   } as never;
+}
+
+function lidAndPhone(contacts: Record<string, { lid?: string; pn?: string }>) {
+  return vi.fn(async (ids: string[]) => ids.map((id) => contacts[id] ?? {}));
 }
 
 function waChat(overrides: Record<string, unknown> = {}) {
@@ -655,17 +661,111 @@ describe("WWebJSAdapter", () => {
     });
 
     it("finds a DM's message whether the thread uses the phone or the LID", async () => {
+      const alice = { lid: ALICE_LID, pn: ALICE };
+      const getContactLidAndPhone = lidAndPhone({ [ALICE]: alice, [ALICE_LID]: alice });
       const remove = vi.fn(async () => undefined);
       const { adapter } = await connected(
         {},
         {
-          getMessageById: vi.fn(async () =>
-            waMessage({ delete: remove, remote: "99990000111122@lid" }),
-          ),
+          getContactLidAndPhone,
+          getMessageById: vi.fn(async () => waMessage({ delete: remove, remote: ALICE_LID })),
         },
+      );
+      const { adapter: byLid } = await connected(
+        {},
+        { getContactLidAndPhone, getMessageById: vi.fn(async () => waMessage({ remote: ALICE })) },
       );
       await adapter.deleteMessage(THREAD, "AAA");
       expect(remove).toHaveBeenCalledWith(true);
+      expect(await byLid.fetchMessage(`wwebjs:${ALICE_LID}`, "AAA")).not.toBeNull();
+    });
+
+    it("refuses to touch another DM's message through a thread", async () => {
+      const remove = vi.fn(async () => undefined);
+      const { adapter, client } = await connected(
+        {},
+        {
+          getContactLidAndPhone: lidAndPhone({
+            [ALICE]: { lid: ALICE_LID, pn: ALICE },
+            [BOB]: { lid: "11112222333344@lid", pn: BOB },
+          }),
+          getMessageById: vi.fn(async () => waMessage({ delete: remove, remote: BOB })),
+        },
+      );
+      expect(await adapter.fetchMessage(THREAD, "AAA")).toBeNull();
+      await expect(adapter.editMessage(THREAD, "AAA", "new")).rejects.toThrow("not found");
+      await expect(adapter.deleteMessage(THREAD, "AAA")).rejects.toThrow("not found");
+      await expect(adapter.addReaction(THREAD, "AAA", "👍")).rejects.toThrow("not found");
+      await expect(adapter.reply(THREAD, "AAA", "hi")).rejects.toThrow("not found");
+      expect(remove).not.toHaveBeenCalled();
+      expect(client.sendMessage).not.toHaveBeenCalled();
+    });
+
+    it("refuses another DM's message when WhatsApp knows neither LID", async () => {
+      const { adapter } = await connected(
+        {},
+        {
+          getContactLidAndPhone: lidAndPhone({}),
+          getMessageById: vi.fn(async () => waMessage({ remote: BOB })),
+        },
+      );
+      expect(await adapter.fetchMessage(THREAD, "AAA")).toBeNull();
+    });
+
+    it("matches only DMs by LID, never a group's or a channel's message", async () => {
+      for (const [threadId, remote] of [
+        [THREAD, GROUP],
+        [THREAD, "1234567890@newsletter"],
+        [GROUP_THREAD, ALICE],
+      ] as const) {
+        const { adapter } = await connected(
+          {},
+          {
+            getContactLidAndPhone: vi.fn(async (ids: string[]) =>
+              ids.map(() => ({ lid: ALICE_LID, pn: ALICE })),
+            ),
+            getMessageById: vi.fn(async () => waMessage({ remote })),
+          },
+        );
+        expect(await adapter.fetchMessage(threadId, "AAA")).toBeNull();
+      }
+    });
+
+    it("refuses another DM's message when the LID lookup does not answer in time", async () => {
+      vi.useFakeTimers();
+      try {
+        const { adapter } = await connected(
+          {},
+          {
+            getContactLidAndPhone: vi.fn(() => new Promise(() => undefined)),
+            getMessageById: vi.fn(async () => waMessage({ remote: BOB })),
+          },
+        );
+        const fetched = adapter.fetchMessage(THREAD, "AAA");
+        await vi.advanceTimersByTimeAsync(5_000);
+        await expect(fetched).resolves.toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("replies without a quote when the quoted message cannot be found", async () => {
+      const { adapter, client } = await connected({}, { getMessageById: vi.fn(async () => null) });
+      await adapter.reply(THREAD, "GONE", "hi");
+      expect(client.sendMessage).toHaveBeenCalledOnce();
+      expect(client.sendMessage.mock.calls[0]![2]!.quotedMessageId).toBeUndefined();
+    });
+
+    it("refuses another DM's message when the LID lookup fails", async () => {
+      const { adapter } = await connected(
+        {},
+        {
+          getContactLidAndPhone: vi.fn(async () => Promise.reject(new Error("closed"))),
+          getMessageById: vi.fn(async () => waMessage({ remote: BOB })),
+        },
+      );
+      expect(await adapter.fetchMessage(THREAD, "AAA")).toBeNull();
+      await expect(adapter.deleteMessage(THREAD, "AAA")).rejects.toThrow("not found");
     });
 
     it("reports a missing message instead of failing opaquely", async () => {

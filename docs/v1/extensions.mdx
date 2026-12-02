@@ -67,6 +67,8 @@ const pinned = await wa.fetchPinnedMessages(thread.id);
 
 `fetchPinnedMessages` returns parsed Chat SDK messages, not raw ones.
 
+`forwardMessage`, `pinMessage`, `unpinMessage`, `starMessage` and `unstarMessage` take a message id with no thread, so they reach a message in any chat, unlike the shared interface's edits, deletes, reactions and replies. A host that limits callers to some threads should not pass them ids its callers chose.
+
 ## Groups
 
 ```ts

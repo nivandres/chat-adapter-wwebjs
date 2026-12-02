@@ -228,6 +228,8 @@ bot.onSubscribedMessage(async (thread) => {
 
 Anything not wrapped is still reachable through `adapter.client`.
 
+`forwardMessage`, `pinMessage` and `starMessage` take a message id with no thread, so they reach a message in any chat. A host that limits callers to some threads should not pass them ids its callers chose.
+
 ## Card actions
 
 WhatsApp Web cannot send buttons, so a card's buttons would be dropped from its text. Add `numberedActions()` and they are listed by number instead, select options included, and a reply with a number — or a label — reaches `onAction` as a click would. The card's text follows `richContent`, and a button that opens a modal is left out, since WhatsApp has none.
