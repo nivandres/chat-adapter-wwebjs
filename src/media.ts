@@ -148,6 +148,11 @@ export function isAudio(media: WAMessageMedia): boolean {
   return media.mimetype.startsWith("audio/");
 }
 
+/** WhatsApp shows a WEBP image as a sticker, which never carries a caption. */
+export function isSticker(media: WAMessageMedia): boolean {
+  return media.mimetype.startsWith("image/webp");
+}
+
 /** WhatsApp plays a voice note reliably, on every phone, only as OGG/Opus. */
 export function isVoiceNote(media: WAMessageMedia): boolean {
   return media.mimetype.startsWith("audio/ogg");

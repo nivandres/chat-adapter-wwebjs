@@ -1,5 +1,11 @@
 # chat-adapter-wwebjs
 
+## 0.4.0
+
+### Added
+
+- `stickers` (default `true`): a WEBP image goes out as a sticker. A sticker never carries a caption, so the text goes first as its own message. `false` sends WEBP as a picture with its caption, as before.
+
 ## 0.3.1
 
 ### Fixed

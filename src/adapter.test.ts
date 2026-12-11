@@ -515,6 +515,30 @@ describe("WWebJSAdapter", () => {
       }
     });
 
+    it("sends a WEBP image as a sticker, after its text and never with a caption", async () => {
+      const { adapter, client } = await connected();
+      await adapter.postMessage(THREAD, {
+        files: [{ data: Buffer.from("x"), filename: "goodbye.webp" }],
+        raw: "see you",
+      });
+      expect(client.sendMessage).toHaveBeenCalledTimes(2);
+      expect(client.sendMessage.mock.calls[0]![1]).toBe("see you");
+      expect(client.sendMessage.mock.calls[1]![1]).toMatchObject({ mimetype: "image/webp" });
+      expect(client.sendMessage.mock.calls[1]![2]).toMatchObject({ sendMediaAsSticker: true });
+      expect(client.sendMessage.mock.calls[1]![2]!.caption).toBeUndefined();
+    });
+
+    it("sends a WEBP image as a picture with its caption when stickers are off", async () => {
+      const { adapter, client } = await connected({ stickers: false });
+      await adapter.postMessage(THREAD, {
+        files: [{ data: Buffer.from("x"), filename: "goodbye.webp" }],
+        raw: "see you",
+      });
+      expect(client.sendMessage).toHaveBeenCalledTimes(1);
+      expect(client.sendMessage.mock.calls[0]![2]).toMatchObject({ caption: "see you" });
+      expect(client.sendMessage.mock.calls[0]![2]!.sendMediaAsSticker).toBeUndefined();
+    });
+
     it("quotes only the first message of a multi-part send", async () => {
       const { adapter, client } = await connected();
       await adapter.reply(THREAD, "QUOTED", {

@@ -181,6 +181,12 @@ export interface WWebJSAdapterConfig {
   userName?: string;
 
   /**
+   * Send WEBP images as stickers, which never carry a caption, rather than as
+   * pictures. Defaults to `true`.
+   */
+  stickers?: boolean;
+
+  /**
    * Send audio as a voice note, played inline with a waveform, rather than as
    * a file: `true` for all audio, `"ogg"` for OGG/Opus only, which every
    * phone plays as one, `false` for none. Defaults to `true`.

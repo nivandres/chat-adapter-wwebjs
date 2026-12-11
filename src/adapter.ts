@@ -38,6 +38,7 @@ import type {
   Message as WAMessage,
   MessageAck,
   MessageContent,
+  MessageMedia as WAMessageMedia,
   MessageSendOptions,
   PollVote,
   Reaction,
@@ -62,6 +63,7 @@ import {
   download,
   isAudio,
   isCaptionable,
+  isSticker,
   isVoiceNote,
   toAttachments,
   toMedia,
@@ -1680,8 +1682,11 @@ export class WWebJSAdapter implements Adapter<WWebJSThreadId, WAMessage> {
       ...(mentions.length > 0 ? { mentions } : {}),
     };
     const voice = this._config.voiceNotes ?? true;
+    const sticker = (item: WAMessageMedia) => (this._config.stickers ?? true) && isSticker(item);
 
-    const captionIndex = text ? media.findIndex(isCaptionable) : -1;
+    const captionIndex = text
+      ? media.findIndex((item) => isCaptionable(item) && !sticker(item))
+      : -1;
     const payloads: Array<[MessageContent, MessageSendOptions]> = [];
     if (media.length === 0 || (text && captionIndex === -1)) payloads.push([text, send]);
     media.forEach((item, index) => {
@@ -1690,7 +1695,9 @@ export class WWebJSAdapter implements Adapter<WWebJSThreadId, WAMessage> {
         item,
         (voice === "ogg" ? isVoiceNote(item) : voice && isAudio(item))
           ? { ...itemOptions, sendAudioAsVoice: true }
-          : itemOptions,
+          : sticker(item)
+            ? { ...itemOptions, sendMediaAsSticker: true }
+            : itemOptions,
       ]);
     });
 
