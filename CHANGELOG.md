@@ -1,5 +1,16 @@
 # chat-adapter-wwebjs
 
+## 0.4.1
+
+### Fixed
+
+- With `receiveOwnMessages`, the echo of a message the adapter sent could reach handlers as the owner's, a second time, when WhatsApp named its chat or group participant by LID in one and by number in the other. Echoes are now matched by the message's own key, which both share. Media such as voice notes and stickers, and group chats, were the most affected.
+- When WhatsApp returned no message for a send, the adapter had no id to record, so the echo of that send reached handlers as the owner's. The next message the account sends within a minute now counts as that send's echo.
+
+### Added
+
+- Every message from the paired account is logged with its id, key, chat, type and who it is from (`sent`, `claimed`, `forwarded` or `owner`), and every send with the id recorded for it, so a misattributed message can be traced.
+
 ## 0.4.0
 
 ### Added

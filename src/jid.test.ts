@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { extractMentions, isGroupId, isNewsletterId, isUserId, toChatId, toUser } from "./jid";
+import {
+  extractMentions,
+  isGroupId,
+  isNewsletterId,
+  isUserId,
+  messageKey,
+  toChatId,
+  toUser,
+} from "./jid";
 
 describe("jid", () => {
   it("classifies chat IDs by their suffix", () => {
@@ -20,6 +28,15 @@ describe("jid", () => {
   it("extracts the user part of a chat ID", () => {
     expect(toUser("15551234567@c.us")).toBe("15551234567");
     expect(toUser("15551234567")).toBe("15551234567");
+  });
+
+  it("keys a message by its own part, whichever chat or participant names it", () => {
+    expect(messageKey({ _serialized: "true_15551234567@c.us_3EB0A1", id: "3EB0A1" })).toBe(
+      "3EB0A1",
+    );
+    expect(messageKey({ _serialized: "true_99887766@lid_3EB0A1" })).toBe("3EB0A1");
+    expect(messageKey("true_1203630@g.us_3EB0A1_99887766@lid")).toBe("3EB0A1");
+    expect(messageKey("3EB0A1")).toBe("3EB0A1");
   });
 
   describe("extractMentions", () => {

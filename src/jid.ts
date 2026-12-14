@@ -28,6 +28,17 @@ export function serialize(id: unknown): string {
   return wid?._serialized ?? wid?.$1 ?? "";
 }
 
+/**
+ * A message key's own part, the same whether WhatsApp names its chat or
+ * participant by number or by LID, so a send and its echo always match.
+ */
+export function messageKey(id: unknown): string {
+  const key = (id as { id?: string } | null | undefined)?.id;
+  if (key) return key;
+  const serialized = serialize(id);
+  return serialized.split("_")[2] ?? serialized;
+}
+
 /** True for one-to-one chat IDs, e.g. `"15551234567@c.us"`. */
 export function isUserId(chatId: string): boolean {
   return !isGroupId(chatId) && !isNewsletterId(chatId) && !isBroadcastId(chatId);

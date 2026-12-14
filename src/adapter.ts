@@ -55,6 +55,7 @@ import {
   isGroupId,
   isNewsletterId,
   isUserId,
+  messageKey,
   serialize,
   toChatId,
   toUser,
@@ -167,6 +168,8 @@ const FORM_TTL_MS = 86_400_000;
 const MAX_POLL_OPTIONS = 12;
 const MIN_POLL_OPTIONS = 2;
 const CATCH_UP_MS = 86_400_000;
+/** How long a send WhatsApp returned no message for may claim its echo. */
+const CLAIM_MS = 60_000;
 /** A session down for long must not flood the bot with every chat it has. */
 const MAX_CATCH_UP_CHATS = 100;
 const MAX_CATCH_UP_MESSAGES = 50;
@@ -252,6 +255,8 @@ export class WWebJSAdapter implements Adapter<WWebJSThreadId, WAMessage> {
   private readonly _own = new Set<string>();
   private readonly _sending = new Set<Promise<unknown>>();
   private _forwards = 0;
+  /** When each send WhatsApp returned no message for was made, so the next echo is claimed as its own. */
+  private _unreturned: number[] = [];
 
   constructor(config: WWebJSAdapterConfig = {}) {
     const name = config.adapterName ?? "wwebjs";
@@ -509,7 +514,7 @@ export class WWebJSAdapter implements Adapter<WWebJSThreadId, WAMessage> {
   /** Marked before it is sent, since its echo can arrive before `react()` returns. */
   private async _react(threadId: string, messageId: string, reaction: string): Promise<void> {
     const target = await this._requireMessage(messageId, threadId);
-    await this._mark(`reacted:${serialize(target.id)}`);
+    await this._mark(`reacted:${messageKey(target.id)}`);
     await target.react(reaction);
   }
 
@@ -1066,7 +1071,7 @@ export class WWebJSAdapter implements Adapter<WWebJSThreadId, WAMessage> {
       );
     }
     // What the operator sends from the phone is a person's; only an echo of the adapter's own send is its own.
-    const isMe = raw.fromMe && (this._forwarded(raw) || (await this._echo(id)));
+    const isMe = raw.fromMe && !!(await this._whose(raw));
     const author = this._author(raw, isMe);
     // Its own echo never answers a modal or runs a command, which could answer itself in turn.
     if (
@@ -1349,7 +1354,7 @@ export class WWebJSAdapter implements Adapter<WWebJSThreadId, WAMessage> {
   /** The account's edit of a message this adapter sent is the adapter's own; any other is the operator's. */
   private async _onEdit(raw: WAMessage, previousBody: string): Promise<void> {
     if (this._isOwn(raw.fromMe)) return;
-    const author = this._author(raw, raw.fromMe && (await this._echo(serialize(raw.id))));
+    const author = this._author(raw, raw.fromMe && (await this._echo(raw)));
     this._chat?.processMessageUpdated({
       adapter: this,
       message: () => this._parse(raw, author),
@@ -1382,7 +1387,8 @@ export class WWebJSAdapter implements Adapter<WWebJSThreadId, WAMessage> {
   private async _onReaction(reaction: Reaction): Promise<void> {
     if (this._isOwn(reaction.id.fromMe)) return;
     const messageId = serialize(reaction.msgId);
-    const isMe = reaction.id.fromMe && (await this._marked(`reacted:${messageId}`));
+    const isMe =
+      reaction.id.fromMe && (await this._marked(`reacted:${messageKey(reaction.msgId)}`));
     this._chat?.processReaction({
       adapter: this,
       added: reaction.reaction.length > 0,
@@ -1736,7 +1742,20 @@ export class WWebJSAdapter implements Adapter<WWebJSThreadId, WAMessage> {
     this._sending.add(sending);
     try {
       const sent: WAMessage | undefined = await this.client.sendMessage(chatId, content, options);
-      if (sent) await this._mark(`sent:${serialize(sent.id)}`);
+      if (sent) {
+        await this._mark(`sent:${messageKey(sent.id)}`);
+        this._logger.info("Recorded a message the adapter sent", {
+          chatId,
+          key: messageKey(sent.id),
+          messageId: serialize(sent.id),
+        });
+      } else {
+        this._unreturned.push(Date.now());
+        this._logger.warn(
+          "WhatsApp returned no message for a send; its echo will count as the adapter's",
+          { chatId },
+        );
+      }
       return sent;
     } finally {
       this._sending.delete(sending);
@@ -1765,16 +1784,42 @@ export class WWebJSAdapter implements Adapter<WWebJSThreadId, WAMessage> {
   }
 
   /** whatsapp-web.js can emit a send's echo before `sendMessage()` returns its id, so the sends under way settle first. */
-  private async _echo(id: string): Promise<boolean> {
+  private async _echo(raw: WAMessage): Promise<boolean> {
     await Promise.allSettled(this._sending);
-    return this._marked(`sent:${id}`);
+    return this._marked(`sent:${messageKey(raw.id)}`);
+  }
+
+  /** Why a message from the account is the adapter's own, or `undefined` when its owner sent it; logged either way. */
+  private async _whose(raw: WAMessage): Promise<"claimed" | "forwarded" | "sent" | undefined> {
+    const own = this._forwarded(raw)
+      ? "forwarded"
+      : (await this._echo(raw))
+        ? "sent"
+        : this._claim()
+          ? "claimed"
+          : undefined;
+    if (own === "claimed") void this._mark(`sent:${messageKey(raw.id)}`);
+    this._logger.info("Message from the paired account", {
+      chatId: chatIdOf(raw),
+      from: own ?? "owner",
+      key: messageKey(raw.id),
+      messageId: serialize(raw.id),
+      type: raw.type,
+    });
+    return own;
+  }
+
+  /** Taken by the next echo the account sends, within a minute of a send WhatsApp returned no message for. */
+  private _claim(): boolean {
+    this._unreturned = this._unreturned.filter((at) => Date.now() - at < CLAIM_MS);
+    return this._unreturned.shift() !== undefined;
   }
 
   /** Claimed on arrival, by a forward the adapter made that no echo has claimed yet. */
   private _forwarded(raw: WAMessage): boolean {
     if (!raw.isForwarded || this._forwards === 0) return false;
     this._forwards--;
-    void this._mark(`sent:${serialize(raw.id)}`);
+    void this._mark(`sent:${messageKey(raw.id)}`);
     return true;
   }
 

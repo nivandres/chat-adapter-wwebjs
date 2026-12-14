@@ -1487,6 +1487,34 @@ describe("WWebJSAdapter", () => {
       }
     });
 
+    it("keeps its own the echo of a send that WhatsApp names by the chat's LID", async () => {
+      const { adapter, chat, client } = await connected({ receiveOwnMessages: true });
+      client.sendMessage.mockImplementation(async (chatId: string) =>
+        waMessage({ fromMe: true, messageId: "3EB0A1", remote: chatId }),
+      );
+      await adapter.postMessage(THREAD, "hello");
+      client.emit(
+        "message_create",
+        waMessage({ fromMe: true, messageId: "3EB0A1", remote: "99887766@lid" }),
+      );
+
+      await vi.waitFor(() => expect(chat.processMessage).toHaveBeenCalledOnce());
+      expect(await authorOf(chat)).toMatchObject({ isBot: true, isMe: true });
+    });
+
+    it("counts as its own the next echo of a send that WhatsApp returned no message for", async () => {
+      const { adapter, chat, client } = await connected({ receiveOwnMessages: true });
+      client.sendMessage.mockResolvedValue(undefined as never);
+      await expect(adapter.postMessage(THREAD, "hello")).rejects.toThrow("did not return");
+      client.emit("message_create", waMessage({ fromMe: true, messageId: "LOST" }));
+      await vi.waitFor(() => expect(chat.processMessage).toHaveBeenCalledOnce());
+      client.emit("message_create", waMessage({ body: "on it", fromMe: true, messageId: "PHONE" }));
+      await vi.waitFor(() => expect(chat.processMessage).toHaveBeenCalledTimes(2));
+
+      expect(await authorOf(chat, 0)).toMatchObject({ isMe: true });
+      expect(await authorOf(chat, 1)).toMatchObject({ isMe: false, userId: BOT });
+    });
+
     it("remembers what it sent across a restart, so catching up never hands it its own", async () => {
       const state = createMemoryState();
       await state.connect();
